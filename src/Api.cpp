@@ -1,6 +1,7 @@
 #include "Api.h"
 #include "Config.h"
 #include "CreatureMotionCompat.h"
+#include "Dovahzul.h"
 #include "JumpNav.h"
 #include "Locomotion.h"
 #include "Mantle.h"
@@ -163,6 +164,10 @@ namespace Api
 	{
 		if (!a_actor || !a_actor->Is3DLoaded()) {
 			return false;
+		}
+		// Dovahzul: a player, or a body another machine simulates, is moved by the network, never here.
+		if (!Dovahzul::IsOurs(a_actor)) {
+			return true;
 		}
 		// v42: a creature Creature Motion moves (flying, burrowing, wall crawling, leaping) is left to it.
 		if (CreatureMotionCompat::Owns(a_actor)) {

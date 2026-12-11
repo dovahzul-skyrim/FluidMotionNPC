@@ -10,6 +10,7 @@
 
 #include "Locomotion.h"
 #include "Api.h"
+#include "Dovahzul.h"
 #include "AnimMath.h"
 #include "ClimbClip.h"
 #include "JumpNav.h"
@@ -70,7 +71,45 @@ namespace Locomotion
 			std::atomic<bool>                                         busy{ false };
 		};
 
-		void Unhook(Redirect& pr, const char* a_why);
+		void Unhook(Redirect& pr, const char* a_why, RE::NiAVObject* a_current = nullptr);
+
+		// Dovahzul: what an unhook could not let go of. When the actor's 3D changed (unloaded, reloaded, left the area)
+		// or the slot dropped with no actor at hand, the graph's bone table may still point at our dummies or at the
+		// old skeleton's nodes we put back. Releasing them then left the animation job reading freed nodes
+		// (crash 20122 under 41453, called from JobThunk). They stay alive here until no table entry points at them.
+		struct Grave
+		{
+			std::vector<Redirect::Entry>                              redir;
+			std::vector<RE::BSTSmartPointer<RE::BShkbAnimationGraph>> graphRefs;
+			std::vector<RE::NiPointer<RE::NiNode>>                    dummies;
+			std::vector<RE::NiPointer<RE::NiNode>>                    origNodes;
+			RE::NiPointer<RE::NiAVObject>                             root;
+		};
+		std::mutex         g_graveMutex;
+		std::vector<Grave> g_graves;
+
+		bool StillReferenced(const Grave& a_grave)
+		{
+			for (const auto& r : a_grave.redir) {
+				const auto& arr = r.graph->boneNodes;
+				if (static_cast<std::uint32_t>(r.idx) < arr.size() && (arr[r.idx].node == r.dummy || arr[r.idx].node == r.origNode)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Main thread, once per frame. The cap only bounds a graph the engine dropped while we held it (its table never
+		// changes again, and nothing runs it).
+		void SweepGraves()
+		{
+			std::lock_guard lk(g_graveMutex);
+			std::erase_if(g_graves, [](const Grave& g) { return !StillReferenced(g); });
+			constexpr std::size_t kMaxGraves = 64;
+			if (g_graves.size() > kMaxGraves) {
+				g_graves.erase(g_graves.begin(), g_graves.begin() + static_cast<std::ptrdiff_t>(g_graves.size() - kMaxGraves));
+			}
+		}
 
 		struct Slot
 		{
@@ -477,7 +516,7 @@ namespace Locomotion
 			}
 		}
 
-		void Unhook(Redirect& pr, const char* a_why)
+		void Unhook(Redirect& pr, const char* a_why, RE::NiAVObject* a_current)
 		{
 			if (!pr.hooked) {
 				return;
@@ -493,6 +532,18 @@ namespace Locomotion
 			}
 			if (pr.root) {
 				Refresh(pr.root.get());
+			}
+			if (!a_current || a_current != pr.root.get()) {
+				Grave grave;
+				for (const auto& r : pr.redir) {
+					grave.origNodes.emplace_back(r.origNode);
+				}
+				grave.redir = std::move(pr.redir);
+				grave.graphRefs = std::move(pr.graphRefs);
+				grave.dummies = std::move(pr.dummies);
+				grave.root = std::move(pr.root);
+				std::lock_guard glk(g_graveMutex);
+				g_graves.push_back(std::move(grave));
 			}
 			pr.redir.clear();
 			pr.graphRefs.clear();
@@ -609,7 +660,7 @@ namespace Locomotion
 					}
 				}
 				if (why) {
-					Unhook(pr, why);
+					Unhook(pr, why, root);
 					return false;
 				}
 				std::lock_guard lk(pr.m);
@@ -645,7 +696,7 @@ namespace Locomotion
 				std::memcpy(&h, &a_handle, sizeof(a_handle));
 				hold = h.get();
 				a = hold.get();
-				if (a && !a->IsPlayerRef()) {
+				if (a && !Dovahzul::IsPlayer(a)) {
 					slot = Find(a->GetFormID());
 				}
 			}
@@ -664,7 +715,7 @@ namespace Locomotion
 				}
 				Post(a, *slot, 0.0f);
 			}
-			if (a && !a->IsPlayerRef()) {
+			if (a && !Dovahzul::IsPlayer(a)) {
 				Api::RunPostGraph(a, 0);
 			}
 		}
@@ -718,6 +769,10 @@ namespace Locomotion
 		{
 			static void thunk(RE::Actor* a_this, float a_dt)
 			{
+				if (Dovahzul::IsPlayer(a_this)) {
+					func(a_this, a_dt);
+					return;
+				}
 				std::shared_ptr<Slot> slot = Find(a_this->GetFormID());
 				func(a_this, a_dt);
 				if (slot && !AfterGraph(a_this, *slot) && Active()) {
@@ -919,6 +974,7 @@ namespace Locomotion
 
 	void OnFrame(float a_delta)
 	{
+		SweepGraves();
 		if (a_delta > 0.0f && a_delta <= 0.5f) {
 			Mantle::OnFrame(a_delta);
 		}
@@ -947,7 +1003,7 @@ namespace Locomotion
 		for (auto& h : lists->highActorHandles) {
 			auto  ptr = h.get();
 			auto* a = ptr.get();
-			if (!a || a == player || a->IsDead() || !a->Is3DLoaded()) {
+			if (!a || a == player || a->IsDead() || !a->Is3DLoaded() || !Dovahzul::IsOurs(a)) {
 				continue;
 			}
 			const V3    d = a->GetPosition() - pp;

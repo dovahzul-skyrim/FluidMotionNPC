@@ -1,4 +1,5 @@
 #include "Mantle.h"
+#include "Dovahzul.h"
 #include "Api.h"
 #include "ClimbClip.h"
 #include "Locomotion.h"
@@ -276,7 +277,7 @@ namespace Mantle
 	bool TryStart(RE::Actor* a, bool a_air, const V* a_dir, float a_maxWall, float a_window)
 	{
 		const auto& cfg = Config::Get().anim;
-		if (!Locomotion::Settings().enabled || !Locomotion::Settings().npcs || !cfg.climb || a->IsPlayerRef() || (a_air && !cfg.hang) || Active(a->GetFormID()) || Api::Claimed(a->GetFormID()) || Api::ExternalBusy(a) || !CanClimb(a) || JumpNav::CalmHere(a)) {
+		if (!Locomotion::Settings().enabled || !Locomotion::Settings().npcs || !cfg.climb || !Dovahzul::IsOurs(a) || (a_air && !cfg.hang) || Active(a->GetFormID()) || Api::Claimed(a->GetFormID()) || Api::ExternalBusy(a) || !CanClimb(a) || JumpNav::CalmHere(a)) {
 			return false;
 		}
 		if (auto it = g_cool.find(a->GetFormID()); it != g_cool.end() && g_time < it->second) {

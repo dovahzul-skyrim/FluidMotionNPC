@@ -1,5 +1,6 @@
 #include "JumpNav.h"
 #include "Api.h"
+#include "Dovahzul.h"
 #include "Locomotion.h"
 #include "ClimbClip.h"
 #include "Mantle.h"
@@ -82,7 +83,7 @@ namespace JumpNav
 
 		bool CanJump(RE::Actor* a_actor, Caps& a_caps)
 		{
-			if (!a_actor || a_actor->IsPlayerRef() || a_actor->IsDead() || a_actor->IsDisabled() || !a_actor->Is3DLoaded() ||
+			if (!a_actor || !Dovahzul::IsOurs(a_actor) || a_actor->IsDead() || a_actor->IsDisabled() || !a_actor->Is3DLoaded() ||
 				a_actor->IsBeingRidden() || a_actor->IsInMidair() || a_actor->IsInRagdollState() ||
 				a_actor->IsInKillMove() || a_actor->IsStaggering() || a_actor->IsAttacking() || !a_actor->GetCharController()) {
 				return false;

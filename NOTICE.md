@@ -37,3 +37,15 @@ release by megakuutti and are distributed under the same terms.
   new INI name `FluidMotionNPC.ini`.
 - Added addresses for SE 1.5.97 and VR 1.4.15; verified against AE 1.6.1170, 1.7.99 and 1.7.104.
 - `src/CreatureMotionCompat.*` (November 2026, v42): creatures that Creature Motion moves are left to it.
+
+## Dovahzul changes (December 2026)
+
+Modifications Copyright (C) 2026 Dovahzul (https://github.com/dovahzul-skyrim/FluidMotionNPC, branch `dovahzul`).
+
+- `src/Dovahzul.*`: asks Skyrim Platform (`Dovahzul_GetActorFlags` in SkyrimPlatformImpl.dll) whether an actor is a
+  player or a body another machine simulates. Jumps, routes, climbs, hangs and the pose layer only run on NPCs and
+  creatures this client simulates; players (local or remote) are never posed or moved. Without the export (single
+  player) only the local player is skipped, as before.
+- `src/Locomotion.cpp`: an unhook after the actor's 3D changed no longer frees the nodes the animation graph's bone
+  table may still point at (crash in the animation job, 20122 under 41453); they are kept until the table lets go.
+- `fAttackDelayWhilePathing` defaults to -1: the game's `fCombatAttackAnimationDrivenDelayTime` is left alone.
